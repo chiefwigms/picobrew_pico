@@ -123,7 +123,7 @@
               <div class="form-row form-group">
                 <label for="alias_{{uid}}">Alias</label>
                 <input type="text" class="form-control form-control-sm" name="alias" id="alias_{{uid}}"
-                    placeholder="BrewHaus Alias" value="{{alias}}">
+                    placeholder="BrewHaus Alias" value="{{alias}}" onchange="document.getElementById('bsave_{{uid}}').style.display='inline-block';">
               </div>
               {% if machine_type in ['PicoBrewC', 'PicoBrewC_Alt'] %}
               {% set active_session = active_sessions['brew'][uid] %}
@@ -134,7 +134,7 @@
                   <strong>Continue at your own risk.</strong>
                 </div>
                 <div class="custom-control custom-switch">
-                  <input type="checkbox" class="custom-control-input" name="alt_firmware" id="alt_firmware_{{uid}}" {{alt_checked}}>
+                  <input type="checkbox" class="custom-control-input" name="alt_firmware" id="alt_firmware_{{uid}}" {{alt_checked}} onchange="document.getElementById('bsave_{{uid}}').style.display='inline-block';">
                   <label class="custom-control-label" for="alt_firmware_{{uid}}">Toggle for Alternative Firmware</label>
                 </div>
               </div>
@@ -145,7 +145,7 @@
               <div class="form-row form-group">
                 <label for="ip_addr_{{uid}}">IP Address</label>
                 <input type="text" class="form-control form-control-sm" name="ip_addr" id="ip_addr_{{uid}}"
-                  placeholder="192.168.72.108" value="{{ip_address}}">
+                  placeholder="192.168.72.108" value="{{ip_address}}" onchange="document.getElementById('bsave_{{uid}}').style.display='inline-block';">
               </div>
               {% endif %}
               <div class="form-row form-group">

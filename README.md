@@ -12,6 +12,21 @@
 Allows for full control of the PicoBrew Pico S/C/Pro & Zymatic models.  Shout out to [@hotzenklotz](https://github.com/hotzenklotz/picobrew-server), Brian Moineau for PicoFerm API, @tmack8001 for Z series support & updates.  
 [Demo Server](http://ec2-3-136-112-93.us-east-2.compute.amazonaws.com/)
 
+## Project status
+
+`master` is the current stable release and runs as described below.
+
+A **modernization is in progress** on the development branch — a React web UI and a SQLite session store, plus an upgrade to Raspberry Pi OS 64-bit (Bookworm) and Python 3.11. That work is **not yet complete or verified**; `master` remains the version to deploy.
+
+| Document | What it covers |
+|---|---|
+| [`UPGRADE_PLAN.md`](UPGRADE_PLAN.md) | The modernization plan: dependency upgrades, OS migration, web-UI parity |
+| [`MIGRATION_RUNBOOK.md`](MIGRATION_RUNBOOK.md) | Step-by-step Raspbian 10 → Raspberry Pi OS Bookworm migration |
+| [`REVIEW.md`](REVIEW.md) | Code review of the in-flight work — findings, severity, evidence |
+| [`status.md`](status.md) | Live task tracker for the modernization |
+| [`handoff.md`](handoff.md) | Orientation for contributors: repo map, invariants, known traps |
+| [`AGENTS.md`](AGENTS.md) | Build/run/lint commands and architecture notes for agents and contributors |
+
 ## Supported Devices:
 * Hot Side
   * Pico S/C/Pro: fully featured
@@ -69,7 +84,7 @@ The remainder of this guide is oriented around creating a development environmen
 
 DNS Forwarding (either through a router, RaspberryPi etc)  
   - Have a Raspberry Pi Zero W : https://albeec13.github.io/2017/09/26/raspberry-pi-zero-w-simultaneous-ap-and-managed-mode-wifi/
-  - DD-WRT/Open-WRT etc : Add additional option added to dnsmasq.conf: `address=/picobrew.com/<Server IP running this code>`
+  - DD-WRT/Open-WRT etc : Add additional option added to dnsmasq.conf: `address=/picobrew.com/<Server IP running this code>
 
 ### Option 1: Running pre packaged server via Docker or Docker-Compose ![Docker Image Version (latest semver)](https://img.shields.io/docker/v/chiefwigms/picobrew_pico?logo=docker)
 
@@ -179,12 +194,49 @@ docker-compose logs -f app
 ```
 
 ### Option 2: Running server via Python directly (optionally terminating ssl elsewhere manually)
-Python >= 3.6.9  
+Python **>= 3.8** (3.11 recommended)
 
 #### Setup/Run
 Clone this repo, then run  
 `sudo pip3 install -r requirements.txt` on *nix or `pip3 install -r requirements.txt` as an Administrator in windows  
 `sudo python3 server.py` on *nix or `python3 server.py` as an Administrator in windows (default host interface is `0.0.0.0` and port `80`, but these can be specified via command-line arguments like so `python3 server.py <interface> <port>`)
 
+> **Note:** Python 3.7 is no longer supported — Flask 3.0 requires Python 3.8 or newer.
+
+The server creates `config.yaml`, the recipe/session directories, and a SQLite database (`app/picobrew.db`) automatically on first run. No manual setup is required.
+
+#### Building the web UI
+
+The web interface is a React single-page app in `frontend/`. Its compiled output is served by Flask from `app/static/react/`, so a **source checkout needs the UI built once** before the root page will render:
+
+```
+cd frontend
+npm ci
+npm run build        # outputs to app/static/react/
+cd ..
+```
+
+For UI development, run the Vite dev server alongside Flask. It listens on port 3000 and proxies `/api` and `/socket.io` to the Flask server on port 80:
+
+```
+cd frontend && npm run dev
+```
+
+### Option 3: Auto-start on boot (systemd)
+
+On Raspberry Pi OS, install the bundled systemd unit so the server starts automatically after a reboot or power cycle:
+
+```
+sudo ./scripts/setup_service.sh
+```
+
+The script generates a random `SECRET_KEY`, injects it into the unit, installs it to `/etc/systemd/system/brewpi.service`, and then enables and starts the service. Follow the logs with:
+
+```
+journalctl -u brewpi.service -f
+```
+
+> **Note:** the unit template at `scripts/brewpi.service` assumes the repository lives at `/home/pi/picobrew_pico` and that a virtualenv is present at `venv/`. Edit `WorkingDirectory`, `ExecStart`, and `User` to match your setup before running the script if your paths differ.
+
 ## Disclaimer
-Except as represented in this agreement, all work product by Developer is provided ​“AS IS”. Other than as provided in this agreement, Developer makes no other warranties, express or implied, and hereby disclaims all implied warranties, including any warranty of merchantability and warranty of fitness for a particular purpose.
+Except as represented in this agreement, all work product by Developer is provided “AS IS”. Other than as provided in this agreement, Developer makes no other warranties, express or implied, and hereby disclaims all implied warranties, including any warranty of merchantability and warranty of fitness for a particular purpose.

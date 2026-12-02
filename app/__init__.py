@@ -1,11 +1,14 @@
+import os
+from pathlib import Path
+from shutil import copyfile
+from threading import Thread
+
 from flask import Flask
 from flask_cors import CORS
 from flask_socketio import SocketIO
-from pathlib import Path
-from shutil import copyfile
 from ruamel.yaml import YAML
+
 import pathlib
-from threading import Thread
 
 BASE_PATH = Path(__file__).parents[1]
 
@@ -23,12 +26,12 @@ def create_app(config="config.yaml", debug=False):
     app = Flask(__name__)
     CORS(app)
 
-    socketio.cors_allowed_origins = "*"
-    socketio.init_app(app)
+    socketio.init_app(app, cors_allowed_origins=os.environ.get('CORS_ORIGINS', '*'))
 
     # these imports required to be after socketio initialization
     from .main.config import MachineType
     from .main.model import PicoBrewSession, PicoFermSession, PicoStillSession, iSpindelSession, TiltSession
+    from .main.db import init_db
     from .main.routes_frontend import initialize_data
     from .main.session_parser import (restore_active_sessions, active_brew_sessions,
                                       active_ferm_sessions, active_still_sessions,
@@ -49,8 +52,8 @@ def create_app(config="config.yaml", debug=False):
     with open(cfg_file, 'r') as f:
         server_cfg = yaml.load(f)
 
-    app.config.update(
-        SECRET_KEY='bosco',
+    app.config.from_mapping(
+        SECRET_KEY=os.environ.get('SECRET_KEY', os.urandom(32).hex()),
         CORS_HEADERS='Content-Type',
         BASE_PATH=BASE_PATH,
         RECIPES_PATH=BASE_PATH.joinpath('app/recipes'),
@@ -59,7 +62,7 @@ def create_app(config="config.yaml", debug=False):
         SERVER_CONFIG=server_cfg
     )
 
-    # create subdirectories if they don't already exist
+    # setup data directories if they don't already exist
     create_dir(app.config['RECIPES_PATH'].joinpath('pico/archive'))
     create_dir(app.config['RECIPES_PATH'].joinpath('zseries/archive'))
     create_dir(app.config['RECIPES_PATH'].joinpath('zymatic/archive'))
@@ -75,6 +78,10 @@ def create_app(config="config.yaml", debug=False):
     create_dir(app.config['SESSIONS_PATH'].joinpath('tilt/archive'))
 
     with app.app_context():
+        # the database is initialized here rather than above: db.py resolves
+        # the base path through current_app, which is unbound outside an
+        # application context
+        init_db()
         restore_active_sessions()
         initialize_data()
 

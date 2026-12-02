@@ -12,7 +12,7 @@ from werkzeug.utils import secure_filename
 
 
 from . import main
-from .config import (MachineType, SessionType, recipe_path,
+from .config import (MachineType, SessionType, recipe_path, resolve_session_type,
                      brew_archive_sessions_path, ferm_archive_sessions_path, still_archive_sessions_path, iSpindel_archive_sessions_path, tilt_archive_sessions_path)
 from .frontend_common import render_template_with_defaults
 from .recipe_import import import_recipes
@@ -32,27 +32,24 @@ yaml = YAML()
 # -------- Routes --------
 @main.route('/')
 def index():
-    return render_template_with_defaults('index.html', brew_sessions=load_active_brew_sessions(),
-                           ferm_sessions=load_active_ferm_sessions(),
-                           still_sessions=load_active_still_sessions(),
-                           tilt_sessions=load_active_tilt_sessions(),
-                           iSpindel_sessions=load_active_iSpindel_sessions())
+    # The React SPA is the primary UI, but it is a build artifact: a source
+    # checkout without 'npm run build' has no app/static/react/index.html.
+    # Falling back to the legacy Jinja dashboard keeps the server usable
+    # (and the test suite green) instead of returning a 500 on '/'.
+    spa_index = current_app.config['BASE_PATH'] / 'app/static/react/index.html'
+    if spa_index.is_file():
+        return send_file(spa_index)
+    return render_template_with_defaults('index.html',
+                                          brew_sessions=load_active_brew_sessions(),
+                                          ferm_sessions=load_active_ferm_sessions(),
+                                          still_sessions=load_active_still_sessions(),
+                                          tilt_sessions=load_active_tilt_sessions(),
+                                          iSpindel_sessions=load_active_iSpindel_sessions())
 
 
 def _paginated_sessions(stype, uid=None, offset=0, limit=None):
-    sessions = []
-    if stype == SessionType.BREW:
-        sessions = load_brew_sessions(uid, offset, limit)
-    elif stype == SessionType.PICOFERM:
-        sessions = load_ferm_sessions(uid, offset, limit)
-    elif stype == SessionType.PICOSTILL:
-        sessions = load_still_sessions(uid, offset, limit)
-    elif stype == SessionType.ISPINDEL:
-        sessions = load_iSpindel_sessions(uid, offset, limit)
-    elif stype == SessionType.TILT:
-        sessions = load_tilt_sessions(uid, offset, limit)
-
-    return sessions
+    from .db import get_paginated_sessions
+    return get_paginated_sessions(session_type=stype, uid=uid, offset=offset, limit=limit)
 
 
 def _session_type_history(stype):
@@ -100,7 +97,7 @@ def tilt_history():
 
 @main.route('/zymatic_recipes')
 def _zymatic_recipes():
-    global zymatic_recipes, invalid_recipes
+    global zymatic_recipes
     zymatic_recipes = load_zymatic_recipes()
     recipes_dict = [json.loads(json.dumps(recipe, default=lambda r: r.__dict__)) for recipe in zymatic_recipes]
     return render_template_with_defaults('zymatic_recipes.html', recipes=recipes_dict, invalid=invalid_recipes.get(MachineType.ZYMATIC, set()))
@@ -186,14 +183,12 @@ def load_zymatic_recipe(file):
 
 
 def get_zymatic_recipes(include_archived=True):
-    global zymatic_recipes
-    global zymatic_active_recipes
     return zymatic_recipes if include_archived else zymatic_active_recipes
 
 
 @main.route('/zseries_recipes')
 def _zseries_recipes():
-    global zseries_recipes, invalid_recipes
+    global zseries_recipes
     zseries_recipes = load_zseries_recipes()
     recipes_dict = [json.loads(json.dumps(recipe, default=lambda r: r.__dict__)) for recipe in zseries_recipes]
     return render_template_with_defaults('zseries_recipes.html', recipes=recipes_dict, invalid=invalid_recipes.get(MachineType.ZSERIES, set()))
@@ -229,45 +224,56 @@ def update_zseries_recipe():
 @main.route('/device/<uid>/sessions/<session_type>', methods=['PUT'])
 def update_device_session(uid, session_type):
     update = request.get_json()
-    valid_session = True
-    if session_type == 'ferm':
-        session = active_ferm_sessions[uid]
-    elif session_type == 'iSpindel':
-        session = active_iSpindel_sessions[uid]
-    elif session_type == 'tilt':
-        session = active_tilt_sessions[uid]
-    elif session_type == 'still':
-        session = active_still_sessions[uid]
+
+    # Session types are matched case-insensitively against the SessionType
+    # enum, so 'iSpindel' and 'ispindel' resolve to the same session.
+    stype = resolve_session_type(session_type)
+    if stype == SessionType.PICOFERM:
+        registry = active_ferm_sessions
+    elif stype == SessionType.ISPINDEL:
+        registry = active_iSpindel_sessions
+    elif stype == SessionType.TILT:
+        registry = active_tilt_sessions
+    elif stype == SessionType.PICOSTILL:
+        registry = active_still_sessions
     else:
-        valid_session = False
-
-    if valid_session:
-        if update['active'] == False:
-            session.active = False
-            if session.file != None:
-                session.file.seek(0, os.SEEK_END)
-                if session.file.tell() > 0:
-                    # mark for completion and archive session file
-                    session.file.seek(session.file.tell() - 1, os.SEEK_SET)  # Remove trailing comma from last data set
-                    session.file.write('\n]')
-                    session.cleanup()
-                else:
-                    # delete empty session file (user started fermentation, but device never reported data)
-                    os.remove(session.filepath)
-        else:
-            session.active = True
-
-            if session_type == 'still':
-                try:
-                    session.start_still_polling()
-                except Exception as e:
-                    current_app.logger.error(f'exception occured : {e}')
-                    return getattr(e, 'message', e.args[0]), 418
-
-        return '', 204
-    else:
+        # Brew sessions are driven by the PicoBrew device itself - there is
+        # no server side start/stop for them.
         current_app.logger.error(f'invalid session type : {session_type}')
         return f'Invalid session type provided {session_type}', 418
+
+    session = registry.get(uid)
+    if session is None:
+        current_app.logger.error(f'unknown device : {uid}')
+        return f'Unknown device {uid}', 404
+
+    active = update.get('active')
+    if active is None:
+        return 'Missing "active" flag', 400
+
+    if not active:
+        session.active = False
+        if session.file != None:
+            session.file.seek(0, os.SEEK_END)
+            if session.file.tell() > 0:
+                # mark for completion and archive session file
+                session.file.seek(session.file.tell() - 1, os.SEEK_SET)  # Remove trailing comma from last data set
+                session.file.write('\n]')
+                session.cleanup()
+            else:
+                # delete empty session file (user started fermentation, but device never reported data)
+                os.remove(session.filepath)
+    else:
+        session.active = True
+
+        if stype == SessionType.PICOSTILL:
+            try:
+                session.start_still_polling()
+            except Exception as e:
+                current_app.logger.error(f'exception occured : {e}')
+                return getattr(e, 'message', e.args[0]), 418
+
+    return '', 204
 
 
 ALLOWED_EXTENSIONS = {'json'}
@@ -429,18 +435,14 @@ def parse_recipe(machineType, recipe, file):
 
 
 def get_zseries_recipes(include_archived=True):
-    global zseries_recipes
-    global zseries_active_recipes
     return zseries_recipes if include_archived else zseries_active_recipes
 
 
 def get_invalid_recipes():
-    global invalid_recipes
     return invalid_recipes
 
 
 def add_invalid_recipe(deviceType, file):
-    global invalid_recipes
     if deviceType not in invalid_recipes:
         invalid_recipes[deviceType] = set()
     invalid_recipes.get(deviceType).add(file)
@@ -450,10 +452,11 @@ def add_invalid_recipe(deviceType, file):
 def delete_file():
     body = request.get_json()
     filename = body['filename']
+    base_path = current_app.config.get('BASE_PATH')
     if body['type'] == "recipe":
         filepath = Path(filename)
-        if filepath:
-            os.remove(filename)
+        if filepath and str(filepath.resolve()).startswith(str(base_path.resolve())):
+            os.remove(filepath)
             for device in invalid_recipes:
                 if filepath in invalid_recipes[device]:
                     invalid_recipes[device].remove(Path(filename))
@@ -462,13 +465,13 @@ def delete_file():
         return "Delete Filename: Failed to find recipe file {}".format(filename), 418
     elif body['type'] in ['brew', 'ferm', 'iSpindel', 'tilt', 'still']:
         filepath = Path(filename)
-        if filepath:
-            os.remove(filename)
+        if filepath and str(filepath.resolve()).startswith(str(base_path.resolve())):
+            os.remove(filepath)
             if body['type'] in invalid_sessions and filepath in invalid_sessions[body['type']]:
                 invalid_sessions[body['type']].remove(Path(filename))
             return '', 204
         current_app.logger.error("ERROR: failed to delete {} session file {}".format(body['type'], filename))
-        return "Delete Filename: Failed to find {} session file".format(body['type'], filename), 418
+        return "Delete Filename: Failed to find {} session file".format(body['type']), 418
     else:
         current_app.logger.error("ERROR: failed to delete {} as the file type {} was not supported".format(filename, body['type']))
     return 'Delete Filename: Unsupported file type specified {}'.format(body['type']), 418
@@ -476,7 +479,7 @@ def delete_file():
 
 @main.route('/pico_recipes')
 def _pico_recipes():
-    global pico_recipes, invalid_recipes
+    global pico_recipes
     pico_recipes = load_pico_recipes()
     recipes_dict = [json.loads(json.dumps(recipe, default=lambda r: r.__dict__)) for recipe in pico_recipes]
     return render_template_with_defaults('pico_recipes.html', recipes=recipes_dict, invalid=invalid_recipes.get(MachineType.PICOBREW, set()))
@@ -585,12 +588,12 @@ def load_recipe(filename, mtype):
 
 def is_ajax(request):
     """
-    This utility function is used, as `request.is_ajax()` is deprecated.
+    This utility function is used, as `request.is_ajax()` is deprecated in Flask 2.x.
 
     This implements the previous functionality. Note that you need to
     attach this header manually if using fetch.
     """
-    return request.headers.get('X_REQUESTED_WITH') == "XMLHttpRequest"
+    return request.headers.get('X-Requested-With') == "XMLHttpRequest"
 
 
 def load_pico_recipes(include_archived=True):
@@ -615,8 +618,6 @@ def load_pico_recipe(file):
 
 
 def get_pico_recipes(archive_included=True):
-    global pico_recipes
-    global pico_active_recipes
     return pico_recipes if archive_included else pico_active_recipes
 
 
@@ -802,8 +803,7 @@ invalid_sessions = {}
 
 
 def initialize_data():
-    global pico_recipes, zymatic_recipes, zseries_recipes, invalid_recipes
-    global pico_active_recipes, zymatic_active_recipes, zseries_active_recipes, invalid_recipes
+    global pico_recipes, zymatic_recipes, zseries_recipes
     global brew_sessions, ferm_sessions, still_sessions, iSpindel_sessions, tilt_sessions
 
     # Read initial recipe list on load

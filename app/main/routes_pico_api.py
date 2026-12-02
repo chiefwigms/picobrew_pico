@@ -300,7 +300,7 @@ def create_new_session(uid, sesId, sesType):
     encoded_recipe = active_brew_sessions[uid].name.replace(' ', '_').replace("#", "%23")
     filename = '{0}#{1}#{2}#{3}.json'.format(datetime.now().strftime('%Y%m%d_%H%M%S'), uid, sesId, encoded_recipe)
     active_brew_sessions[uid].filepath = brew_active_sessions_path().joinpath(filename)
-    active_brew_sessions[uid].file = open(active_brew_sessions[uid].filepath, 'w')
+    active_brew_sessions[uid].file = open(active_brew_sessions[uid].filepath, 'w', encoding='utf-8')
     active_brew_sessions[uid].file.write('[')
 
 

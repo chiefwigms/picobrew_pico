@@ -1,0 +1,24 @@
+[Unit]
+Description=PicoBrew Server
+Documentation=https://github.com/chiefwigms/picobrew_pico
+After=network.target bluetooth.target network-online.target
+Wants=network-online.target bluetooth.target
+
+[Service]
+Type=simple
+User=pi
+Group=pi
+WorkingDirectory=/home/pi/picobrew_pico
+Environment="PATH=/home/pi/picobrew_pico/venv/bin"
+# SECRET_KEY will be injected here during setup_service.sh execution
+Environment="SECRET_KEY=REPLACEME"
+# CORS_ORIGINS can also be defined here if necessary
+ExecStart=/home/pi/picobrew_pico/venv/bin/python /home/pi/picobrew_pico/server.py
+Restart=on-failure
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

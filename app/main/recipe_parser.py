@@ -1,6 +1,7 @@
 import json
 import os
 import uuid
+from pathlib import Path
 
 from .config import recipe_path
 from .model import PICO_LOCATION, ZYMATIC_LOCATION, ZSERIES_LOCATION, MachineType
@@ -44,7 +45,7 @@ class ZymaticRecipe():
         self.name = recipe.get('name', 'Empty Recipe') or 'Empty Recipe'
         self.name_ = self.name.replace(" ", "_").replace("\'", "")
         self.notes = recipe.get('notes', None) or None
-        self.is_archived = "/archive/" in str(file)
+        self.is_archived = Path(file).parent.name == 'archive'
         if 'steps' in recipe:
             for recipe_step in recipe['steps']:
                 step = ZymaticRecipeStep()
@@ -71,33 +72,41 @@ class ZymaticRecipe():
         os.rename(old_recipe_file, filename)
 
     def update_recipe(self, filename, recipe):
-        old_recipe_file = None
         if (self.name and self.name != recipe.get('name', self.name)):
             self.name = recipe.get('name', 'Empty Recipe')
             self.name_ = self.name.replace(" ", "_").replace("\'", "")
-            old_recipe_file = filename
-            filename = recipe_path(MachineType.ZYMATIC, recipe.get('is_archived')).joinpath('{}.json'.format(self.name_))
+
+        # The archive state is derived from the directory the recipe lives in.
+        self.is_archived = bool(recipe.get('is_archived', self.is_archived))
 
         self.notes = recipe.get('notes', self.notes)
-        self.steps = []
-        for s in recipe.get('steps', self.steps):
-            step = ZymaticRecipeStep()
-            step.name = s.get('name', 'Empty Step') or 'Empty Step'
-            step.temperature = 70 if 'temperature' not in s else int(s['temperature'])
-            step.step_time = 0 if 'step_time' not in s else int(s['step_time'])
-            step.location = s.get('location', 'PassThru') or 'PassThru'
-            if step.location not in ZYMATIC_LOCATION:
-                raise ValueError(f'step.location provided {step.location} is not supported by Zymatic machine type')
-            step.drain_time = 0 if 'drain_time' not in s else int(s['drain_time'])
-            self.steps.append(step)
+
+        # Only rebuild the steps when the payload carries them. A partial
+        # update - an archive toggle, for example - must not clear them.
+        incoming_steps = recipe.get('steps')
+        if incoming_steps is not None:
+            self.steps = []
+            for s in incoming_steps:
+                step = ZymaticRecipeStep()
+                step.name = s.get('name', 'Empty Step') or 'Empty Step'
+                step.temperature = 70 if 'temperature' not in s else int(s['temperature'])
+                step.step_time = 0 if 'step_time' not in s else int(s['step_time'])
+                step.location = s.get('location', 'PassThru') or 'PassThru'
+                if step.location not in ZYMATIC_LOCATION:
+                    raise ValueError(f'step.location provided {step.location} is not supported by Zymatic machine type')
+                step.drain_time = 0 if 'drain_time' not in s else int(s['drain_time'])
+                self.steps.append(step)
+
         updated_recipe = json.loads(json.dumps(self, default=lambda r: r.__dict__))
         del updated_recipe['name_']
 
         with open(filename, 'w') as f:
             json.dump(updated_recipe, f, indent=4, sort_keys=True)
 
-        if (old_recipe_file):
-            os.remove(old_recipe_file)
+        # Move the file if the recipe's name or archive state changed.
+        target = recipe_path(MachineType.ZYMATIC, self.is_archived).joinpath('{}.json'.format(self.name_))
+        if os.path.abspath(str(target)) != os.path.abspath(str(filename)):
+            self.sync_recipe(filename)
 
 
 def ZymaticRecipeImport(recipes):
@@ -164,7 +173,7 @@ class ZSeriesRecipe():
         self.notes = recipe.get('notes', None) or None
         self.start_water = recipe.get('start_water', 13.1) or 13.1
         self.type_code = recipe.get('type_code', "Beer") or "Beer"
-        self.is_archived = "/archive/" in str(file)
+        self.is_archived = Path(file).parent.name == 'archive'
         if 'steps' in recipe:
             for recipe_step in recipe['steps']:
                 step = ZSeriesRecipeStep()
@@ -195,27 +204,33 @@ class ZSeriesRecipe():
         os.rename(old_recipe_file, filename)
 
     def update_recipe(self, filename, recipe):
-        old_recipe_file = None
         if (self.name and self.name != recipe.get('name', self.name)):
             self.name = recipe.get('name', 'Empty Recipe')
             self.name_ = self.name.replace(" ", "_").replace("\'", "")
-            old_recipe_file = filename
-            filename = recipe_path(MachineType.ZSERIES, recipe.get('is_archived')).joinpath('{}.json'.format(self.name_))
+
+        # The archive state is derived from the directory the recipe lives in.
+        self.is_archived = bool(recipe.get('is_archived', self.is_archived))
 
         self.notes = recipe.get('notes', self.notes)
-        self.steps = []
-        for s in recipe.get('steps', self.steps):
-            step = ZSeriesRecipeStep()
-            step.name = s.get('name', 'Empty Step') or 'Empty Step'
-            step.temperature = 70 if 'temperature' not in s else int(s['temperature'])
-            step.step_time = 0 if 'step_time' not in s else int(s['step_time'])
-            step.location = s.get('location', 'PassThru') or 'PassThru'
-            if step.location == 'PassThrough':
-                step.location = 'PassThru'
-            if step.location not in ZSERIES_LOCATION:
-                raise ValueError(f'step.location provided {step.location} is not supported by ZSeries machine type')
-            step.drain_time = 0 if 'drain_time' not in s else int(s['drain_time'])
-            self.steps.append(step)
+
+        # Only rebuild the steps when the payload carries them. A partial
+        # update - an archive toggle, for example - must not clear them.
+        incoming_steps = recipe.get('steps')
+        if incoming_steps is not None:
+            self.steps = []
+            for s in incoming_steps:
+                step = ZSeriesRecipeStep()
+                step.name = s.get('name', 'Empty Step') or 'Empty Step'
+                step.temperature = 70 if 'temperature' not in s else int(s['temperature'])
+                step.step_time = 0 if 'step_time' not in s else int(s['step_time'])
+                step.location = s.get('location', 'PassThru') or 'PassThru'
+                if step.location == 'PassThrough':
+                    step.location = 'PassThru'
+                if step.location not in ZSERIES_LOCATION:
+                    raise ValueError(f'step.location provided {step.location} is not supported by ZSeries machine type')
+                step.drain_time = 0 if 'drain_time' not in s else int(s['drain_time'])
+                self.steps.append(step)
+
         updated_recipe = json.loads(json.dumps(self, default=lambda r: r.__dict__))
         del updated_recipe['name_']
         del updated_recipe['kind_code']
@@ -224,8 +239,10 @@ class ZSeriesRecipe():
         with open(filename, 'w') as f:
             json.dump(updated_recipe, f, indent=4, sort_keys=True)
 
-        if (old_recipe_file):
-            os.remove(old_recipe_file)
+        # Move the file if the recipe's name or archive state changed.
+        target = recipe_path(MachineType.ZSERIES, self.is_archived).joinpath('{}.json'.format(self.name_))
+        if os.path.abspath(str(target)) != os.path.abspath(str(filename)):
+            self.sync_recipe(filename)
 
 
 def ZSeriesRecipeImport(recipe):
@@ -311,7 +328,7 @@ class PicoBrewRecipe():
         self.abv = recipe.get('abv', 6) or 6
         self.ibu = recipe.get('ibu', 40) or 40
         self.image = recipe.get('image', '') or ''
-        self.is_archived = "/archive/" in str(file)
+        self.is_archived = Path(file).parent.name == 'archive'
         if 'steps' in recipe:
             for recipe_step in recipe['steps']:
                 step = PicoBrewRecipeStep()
@@ -342,36 +359,44 @@ class PicoBrewRecipe():
         os.rename(old_recipe_file, filename)
 
     def update_recipe(self, filename, recipe):
-        old_recipe_file = None
         if (self.name and self.name != recipe.get('name', self.name)):
             self.name = recipe.get('name', 'Empty Recipe')
             self.name_ = self.name.replace(" ", "_").replace("\'", "")
-            old_recipe_file = filename
-            filename = recipe_path(MachineType.PICOBREW, recipe.get('is_archived')).joinpath('{}.json'.format(self.name_))
+
+        # The archive state is derived from the directory the recipe lives in.
+        self.is_archived = bool(recipe.get('is_archived', self.is_archived))
 
         self.abv = float(recipe.get('abv', self.abv) or 6)
         self.ibu = float(recipe.get('ibu', self.ibu) or 40)
         self.image = recipe.get('image', self.image)
         self.notes = recipe.get('notes', self.notes)
-        self.steps = []
-        for s in recipe.get('steps', self.steps):
-            step = PicoBrewRecipeStep()
-            step.name = s.get('name', 'Empty Step') or 'Empty Step'
-            step.location = s.get('location', 'PassThru') or 'PassThru'
-            if step.location not in PICO_LOCATION:
-                raise ValueError(f'step.location provided {step.location} is not supported by Pico machine type')
-            step.temperature = 70 if 'temperature' not in s else int(s['temperature'])
-            step.step_time = 0 if 'step_time' not in s else int(s['step_time'])
-            step.drain_time = 0 if 'drain_time' not in s else int(s['drain_time'])
-            self.steps.append(step)
+
+        # Only rebuild the steps when the payload carries them. A partial
+        # update - an archive toggle, for example - must not clear them.
+        incoming_steps = recipe.get('steps')
+        if incoming_steps is not None:
+            self.steps = []
+            for s in incoming_steps:
+                step = PicoBrewRecipeStep()
+                step.name = s.get('name', 'Empty Step') or 'Empty Step'
+                step.location = s.get('location', 'PassThru') or 'PassThru'
+                if step.location not in PICO_LOCATION:
+                    raise ValueError(f'step.location provided {step.location} is not supported by Pico machine type')
+                step.temperature = 70 if 'temperature' not in s else int(s['temperature'])
+                step.step_time = 0 if 'step_time' not in s else int(s['step_time'])
+                step.drain_time = 0 if 'drain_time' not in s else int(s['drain_time'])
+                self.steps.append(step)
+
         updated_recipe = json.loads(json.dumps(self, default=lambda r: r.__dict__))
         del updated_recipe['name_']
 
         with open(filename, 'w') as f:
             json.dump(updated_recipe, f, indent=4, sort_keys=True)
 
-        if (old_recipe_file):
-            os.remove(old_recipe_file)
+        # Move the file if the recipe's name or archive state changed.
+        target = recipe_path(MachineType.PICOBREW, self.is_archived).joinpath('{}.json'.format(self.name_))
+        if os.path.abspath(str(target)) != os.path.abspath(str(filename)):
+            self.sync_recipe(filename)
 
 
 def PicoBrewRecipeImport(recipe, rfid=None):

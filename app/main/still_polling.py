@@ -4,8 +4,6 @@ import requests
 from .. import socketio
 from flask import current_app
 from .config import still_active_sessions_path, server_config
-from .model import PicoStillSession
-from .session_parser import active_still_sessions
 
 from time import sleep
 from datetime import datetime
@@ -26,6 +24,7 @@ class FlaskThread(Thread):
 
 
 def poll_still(still_ip, uid):
+    from .session_parser import active_still_sessions
     datastring = None
     try:
         # Attempt to connect to the PicoStill data feed
@@ -66,6 +65,7 @@ def poll_still(still_ip, uid):
 
 
 def new_still_session(still_ip, device_id):
+    from .session_parser import active_still_sessions
     connection_failures = 0
     uid = device_id
     if uid not in active_still_sessions or active_still_sessions[uid].uninit:
@@ -95,6 +95,8 @@ def new_still_session(still_ip, device_id):
 
 # -------- Utility --------
 def create_new_session(uid):
+    from .model import PicoStillSession
+    from .session_parser import active_still_sessions
     if uid not in active_still_sessions:
         active_still_sessions[uid] = PicoStillSession(uid)
     active_still_sessions[uid].uninit = False

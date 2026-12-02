@@ -6,8 +6,8 @@ import sys
 import traceback
 import zipfile
 from flask import current_app, make_response, request, redirect, send_file
-from threading import Thread
-from time import sleep
+from threading import Lock, Thread
+from time import sleep, time
 
 from . import main
 from .config import base_path, recipe_path, session_path
@@ -331,6 +331,66 @@ def backup_recipes(directory):
     return send_file(f"{filepath}/{directory}.zip", as_attachment=True, attachment_filename=f"{directory}.zip", cache_timeout=0)
 
 
+# `git fetch` needs the network, so it must never run inside a request. The
+# upstream sha is refreshed by a background thread and cached; requests always
+# answer from the cache immediately.
+GIT_REFRESH_INTERVAL = 3600  # seconds
+_git_upstream = {'sha': 'unavailable (check network)', 'checked_at': 0.0, 'refreshing': False}
+_git_lock = Lock()
+
+
+def git(*args, timeout=30):
+    """Run a git command in the server's repository.
+
+    Uses `git -C <repo>` rather than `cd <repo>; git` so that paths
+    containing spaces work and no shell is involved.
+    """
+    return subprocess.check_output(
+        ['git', '-C', str(base_path())] + list(args), timeout=timeout).decode('utf-8').strip()
+
+
+def git_version():
+    """Short sha of the currently checked out commit."""
+    try:
+        return git('rev-parse', '--short', 'HEAD')
+    except Exception:
+        return "unavailable"
+
+
+def _refresh_git_upstream():
+    try:
+        git('fetch', 'origin', '--quiet')
+        sha = git('rev-parse', '--short', 'origin/master')
+    except Exception:
+        sha = "unavailable (check network)"
+    with _git_lock:
+        _git_upstream['sha'] = sha
+        _git_upstream['checked_at'] = time()
+        _git_upstream['refreshing'] = False
+
+
+def latest_git_sha():
+    """Upstream master sha, refreshed in the background. Never blocks."""
+    with _git_lock:
+        if _git_upstream['refreshing']:
+            return _git_upstream['sha']
+        stale = (time() - _git_upstream['checked_at']) > GIT_REFRESH_INTERVAL
+        if stale:
+            _git_upstream['refreshing'] = True
+        sha = _git_upstream['sha']
+    if stale:
+        Thread(target=_refresh_git_upstream, daemon=True).start()
+    return sha
+
+
+def local_git_changes():
+    """Names of locally modified files. Local only - no network access."""
+    try:
+        return git('--no-pager', 'diff', '--name-only')
+    except Exception:
+        return ""
+
+
 @main.route('/about', methods=['GET'])
 def about():
     # server_information: ip address and hostname
@@ -340,22 +400,14 @@ def about():
     }
 
     # query local git short sha
-    gitSha = subprocess.check_output("cd {}; git rev-parse --short HEAD".format(base_path()), shell=True)
-    gitSha = gitSha.decode("utf-8")
+    gitSha = git_version()
 
-    # query latest git remote sha
-    try:
-        latestMasterSha = subprocess.check_output("cd {}; git fetch origin && git rev-parse --short origin/master".format(base_path()), shell=True)
-        latestMasterSha = latestMasterSha.decode("utf-8")
-    except Exception:
-        latestMasterSha = "unavailable (check network)"
+    # the upstream sha is refreshed in the background - `git fetch` needs the
+    # network and must not block the page
+    latestMasterSha = latest_git_sha()
 
     # query for local file changes
-    try:
-        localChanges = subprocess.check_output("cd {}; git fetch origin; git --no-pager diff --name-only".format(base_path()), shell=True)
-        localChanges = localChanges.decode("utf-8").strip()
-    except Exception:
-        localChanges = "unavailable (check network)"
+    localChanges = local_git_changes()
 
     # # capture raspbian pinout
     # proc = subprocess.Popen(["pinout"], stdout=subprocess.PIPE, shell=True)

@@ -28,6 +28,19 @@ class SessionType(str, Enum):
     ISPINDEL = 'iSpindel'
 
 
+# Session type names are matched case-insensitively. The legacy UI sends
+# 'iSpindel' while the REST API is normally called with 'ispindel'; both
+# have to resolve to the same session.
+SESSION_TYPES = {t.value.lower(): t for t in SessionType}
+
+
+def resolve_session_type(name):
+    """Resolve a session type name (any case) to a SessionType, or None."""
+    if name is None:
+        return None
+    return SESSION_TYPES.get(str(name).lower())
+
+
 # server config
 def server_config():
     return current_app.config['SERVER_CONFIG']
