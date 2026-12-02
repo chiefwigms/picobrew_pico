@@ -14,9 +14,9 @@ jobs:
     name: Build SPA
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
     - name: Set up Node
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v5
       with:
         node-version: '20'
         cache: npm
@@ -35,7 +35,7 @@ jobs:
         test -f app/static/react/index.html
         grep -q '/static/react/assets/' app/static/react/index.html
     - name: Upload SPA bundle
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v5
       with:
         name: spa
         path: app/static/react
@@ -53,14 +53,22 @@ jobs:
         # macOS must be an Intel runner: the arm64 images (macos-latest,
         # macos-15) do not ship x64 builds of Python 3.9/3.10, and
         # setup-python cannot install them there.
-        os: [macos-15-intel, ubuntu-latest, windows-latest]
+        os: [macos-15-intel, ubuntu-24.04, windows-latest]
+        include:
+          # 'ubuntu-latest' is now Ubuntu 26.04, which has no Python 3.9 build
+          # in actions/python-versions, so 3.9 is pinned to ubuntu-24.04
+          # above. Cover the newest runner with the versions it does have.
+          - os: ubuntu-latest
+            python-version: '3.10'
+          - os: ubuntu-latest
+            python-version: '3.11'
 
     runs-on: ${{ matrix.os }}
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v6
       with:
         python-version: ${{ matrix.python-version }}
     - name: Install Linux dependencies
@@ -74,7 +82,7 @@ jobs:
         pip install flake8 pytest
         pip install -r requirements.txt
     - name: Download SPA bundle
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v5
       with:
         name: spa
         path: app/static/react
