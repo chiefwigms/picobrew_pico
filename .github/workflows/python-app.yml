@@ -35,7 +35,7 @@ jobs:
         test -f app/static/react/index.html
         grep -q '/static/react/assets/' app/static/react/index.html
     - name: Upload SPA bundle
-      uses: actions/upload-artifact@v5
+      uses: actions/upload-artifact@v6
       with:
         name: spa
         path: app/static/react
@@ -82,7 +82,7 @@ jobs:
         pip install flake8 pytest
         pip install -r requirements.txt
     - name: Download SPA bundle
-      uses: actions/download-artifact@v5
+      uses: actions/download-artifact@v6
       with:
         name: spa
         path: app/static/react
