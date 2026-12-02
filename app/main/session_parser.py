@@ -657,12 +657,10 @@ def restore_active_sessions():
 
 
 def get_invalid_sessions(sessionType):
-    global invalid_sessions
     return invalid_sessions.get(sessionType, set())
 
 
 def add_invalid_session(sessionType, file):
-    global invalid_sessions
     if sessionType not in invalid_sessions:
         invalid_sessions[sessionType] = set()
     invalid_sessions.get(sessionType).add(file)

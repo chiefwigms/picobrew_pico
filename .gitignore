@@ -8,6 +8,10 @@ env
 logs/
 config.yaml
 
+# sqlite session history database (created on first run)
+app/picobrew.db
+app/picobrew.db-journal
+
 # ignore all machine_type recipe and session files
 app/recipes/*/*
 app/sessions/*/*/*
@@ -22,3 +26,9 @@ terraform/*.tfstate*
 
 # ignore Visual Studio Code files
 .vscode
+
+# frontend: dependencies and the Vite build output
+# (the SPA bundle is produced by 'npm run build' in CI and in the Dockerfile)
+frontend/node_modules/
+frontend/.vite/
+app/static/react/

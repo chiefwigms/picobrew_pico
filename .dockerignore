@@ -7,3 +7,13 @@
 .venv/
 .env/
 .vscode/
+
+# frontend dependencies and caches must not enter the build context
+frontend/node_modules/
+frontend/.vite/
+
+# the SPA bundle is rebuilt by the node stage of the Dockerfile
+app/static/react/
+
+# 125 MB untracked duplicate of the repository
+.github/backup juba files/

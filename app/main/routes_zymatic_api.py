@@ -158,7 +158,6 @@ log_session_args = {
 @use_args(log_session_args, location='querystring')
 def process_log_session(args):
     ret = '\r\n'
-    global events
     if args['code'] == 0:
         uid = args['machine']
         if uid not in active_brew_sessions:

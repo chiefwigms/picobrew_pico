@@ -41,7 +41,6 @@ def process_tilt_dataset(dataset):
 # this can also be called from tilt.py and when using bluetooth, more data is available
 # including a uid and rssi (signal strength)
 def process_tilt_data(data):
-    global _lock
     with _lock:
         # pytilt will just have color, but the bluetooth data from tilt.py will have uid as well
         # so we favor that

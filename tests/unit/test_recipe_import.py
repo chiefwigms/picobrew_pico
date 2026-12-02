@@ -1,7 +1,7 @@
 from app.main.recipe_import import import_recipes, import_recipes_classic, ImportException
 from app.main.config import MachineType
 import unittest
-import mock
+from unittest import mock
 from flask import Flask
 
 

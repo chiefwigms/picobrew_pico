@@ -10,14 +10,50 @@ on:
     branches: [ master ]
 
 jobs:
+  frontend:
+    name: Build SPA
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Set up Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+        cache: npm
+        cache-dependency-path: frontend/package-lock.json
+    - name: Install dependencies
+      working-directory: frontend
+      run: npm ci --no-audit --no-fund
+    - name: Build
+      working-directory: frontend
+      run: npm run build
+    - name: Verify asset paths
+      # Vite must emit '/static/react/...' URLs. Flask only serves
+      # '/static/<path:filename>', so absolute '/assets/...' URLs 404 and the
+      # page renders blank. This step is the regression gate for that bug.
+      run: |
+        test -f app/static/react/index.html
+        grep -q '/static/react/assets/' app/static/react/index.html
+    - name: Upload SPA bundle
+      uses: actions/upload-artifact@v4
+      with:
+        name: spa
+        path: app/static/react
+        retention-days: 1
+
   build:
+    needs: frontend
 
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.7', '3.8', '3.9', '3.10', '3.11']
-        os: [macOS-11, ubuntu-latest, windows-latest]
-        # macOS-12 (macOS-latest) has issue with Bluetooth Permissions (similar to https://github.com/hbldh/bleak/issues/768)
+        # 3.9 is the floor: eventlet 0.40.0 and MarkupSafe 3.0.1 both require
+        # Python >= 3.9. bleak 0.22.0 caps the range at < 3.13.
+        python-version: ['3.9', '3.10', '3.11']
+        # macOS must be an Intel runner: the arm64 images (macos-latest,
+        # macos-15) do not ship x64 builds of Python 3.9/3.10, and
+        # setup-python cannot install them there.
+        os: [macos-15-intel, ubuntu-latest, windows-latest]
 
     runs-on: ${{ matrix.os }}
 
@@ -30,13 +66,18 @@ jobs:
     - name: Install Linux dependencies
       if: startsWith(matrix.os, 'ubuntu-')
       run: |
-        sudo apt update
-        sudo apt install bluez libbluetooth-dev
+        sudo apt-get update
+        sudo apt-get install -y bluez libbluetooth-dev
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
         pip install flake8 pytest
         pip install -r requirements.txt
+    - name: Download SPA bundle
+      uses: actions/download-artifact@v4
+      with:
+        name: spa
+        path: app/static/react
     - name: Lint with flake8
       run: |
         # stop the build due to the following stylistic and syntax issues
