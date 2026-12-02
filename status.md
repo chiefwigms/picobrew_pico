@@ -48,6 +48,8 @@
       *The floor is 3.9, not 3.8:* `eventlet==0.40.0` and `MarkupSafe==3.0.1` both require `>=3.9`; `bleak==0.22.0` caps the range at `<3.13`. Matrix is now `['3.9', '3.10', '3.11']`.
       *Verified:* `pip download --python-version {3.9,3.10,3.11}` against the pinned requirements exits 0 for all three; 3.8 and 3.7 fail.
       *macOS:* `macOS-11` was removed from GitHub's runners in 2024 and `macos-13` was retired in Dec 2025. Replaced with `macos-15-intel` — the arm64 images (`macos-latest`, `macos-15`) do not ship x64 builds of Python 3.9/3.10 and `setup-python` cannot install them there.
+      *Linux:* `ubuntu-latest` is now Ubuntu **26.04**, and `actions/python-versions` publishes no Python 3.9 x64 build for 26.04 — the 3.9 leg fails with *"The version '3.9' with architecture 'x64' was not found for Ubuntu 26.04"*. The Linux leg is pinned to `ubuntu-24.04` (which carries 3.9/3.10/3.11) and two extra `include:` legs keep `ubuntu-latest` covered for 3.10/3.11. *Found by running the workflow, not by reading it.*
+      *Also:* the `actions/*` steps moved to their Node 24 majors — checkout v5, setup-python v6, setup-node v5, upload/download-artifact v5. Node 20 is deprecated on GitHub runners and every job was annotated for it.
       *Also:* `AGENTS.md` now documents Python 3.9–3.11.
 
 - [x] **0.6 — lint failures in new files** — `app/main/db.py`, `app/main/routes_api.py`
@@ -128,7 +130,7 @@ Every item below is verified by a test in `tests/functional/`. Run `pytest` to c
 - [x] 3.3 CI gates clean — matrix is 3 Python × 3 OS; all 4 lint gates report 0; dependency resolution verified for 3.9/3.10/3.11
       *Also fixed:* `docker-image.yml` **failed on every PR** — the `build` job read `tags: ${{ steps.prep.outputs.tags }}` but only the `build-push` job defines a `prep` step. The tag was removed from the PR build (it is never pushed), `::set-output` was replaced with `$GITHUB_OUTPUT`, and `setup-qemu-action` / `setup-buildx-action` were pinned to `@v3` instead of the moving `@master`.
       *Verified:* `actionlint` (run via Docker) reports **0 issues** across both workflow files.
-      *Not yet observed on GitHub:* the workflows are unpushed, so "green" here means every gate CI runs was reproduced locally. The macOS job is unproven.
+      *Verified on GitHub:* upstream PR **chiefwigms/picobrew_pico#392**, opened from a fork because the pushing account has no write access to upstream. The upstream repo gates workflow runs from outside contributors, so the identical workflow definitions were run on the fork: **`Python Application` 12/12 jobs green** (the SPA job plus 3.9/3.10/3.11 on ubuntu-24.04, ubuntu-latest, macos-15-intel and windows-latest), and **`Build and (optionally Push) Docker Images` green** for linux/amd64, linux/arm64 and linux/arm/v7. The upstream run needs a maintainer to approve it.
 - [ ] 3.4 Create → edit → archive → un-archive a Pico recipe; steps survive all four — **covered by tests now** (`tests/functional/test_api_recipes.py`)
 - [ ] 3.5 Create a Zymatic and a ZSeries recipe end-to-end; ZSeries ID is an integer
 - [x] 3.6 A completed brew session appears in History — covered by `tests/functional/test_api_sessions.py`

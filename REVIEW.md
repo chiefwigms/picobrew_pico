@@ -46,6 +46,17 @@ tracker:
   runners in 2024, `macos-13` was retired in Dec 2025. The replacement must be
   an **Intel** runner (`macos-15-intel`): the arm64 images ship no x64 builds
   of Python 3.9/3.10 and `setup-python` cannot install them there.
+- **`ubuntu-latest` silently broke the Python 3.9 leg.** It is now Ubuntu
+  26.04, and `actions/python-versions` publishes no 3.9 x64 build for 26.04,
+  so `setup-python` fails with *"The version '3.9' with architecture 'x64'
+  was not found for Ubuntu 26.04"*. Linux is pinned to `ubuntu-24.04`, with
+  `include:` legs keeping `ubuntu-latest` covered for 3.10/3.11. Only a real
+  run surfaces this — the manifest has to be read, not guessed.
+- **Node 20 is deprecated on GitHub runners.** Every job was annotated for it.
+  The `actions/*` steps moved to their Node 24 majors; `setup-node`'s new
+  automatic cache needs a `packageManager` field that this project does not
+  have, and `download-artifact`'s path change applies to downloads by ID, not
+  by name.
 - **The SPA's own client routes 404.** Flask serves the SPA only at `/`, so
   `/recipes`, `/history`, `/settings` and `/support` 404 on a hard
   reload, and `/devices`/`/about` are shadowed by the legacy Jinja pages.

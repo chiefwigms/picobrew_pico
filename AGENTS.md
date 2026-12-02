@@ -61,8 +61,14 @@ cd frontend && npm ci && npm run build    # outputs to app/static/react/
 cd frontend && npm run dev
 ```
 
-CI runs on push to `master` and on PRs against `master`: a `frontend` job (Node 20 — builds the SPA and asserts the `/static/react/assets/` URLs) plus a `build` matrix of **3 Python versions × 3 OSes** (`3.9`/`3.10`/`3.11` × `macos-15-intel`/`ubuntu-latest`/`windows-latest`).
-macOS runners must be **Intel** — the arm64 images do not ship x64 builds of Python 3.9/3.10 and `setup-python` cannot install them there.
+CI runs on push to `master` and on PRs against `master`: a `frontend` job (Node 20 — builds the SPA and asserts the `/static/react/assets/` URLs) plus a `build` matrix of **3 Python versions × 3 OSes** (`3.9`/`3.10`/`3.11` × `macos-15-intel`/`ubuntu-24.04`/`windows-latest`), plus two extra legs on `ubuntu-latest`.
+
+Two runner facts that are not obvious:
+
+- **macOS must be Intel.** The arm64 images (`macos-latest`, `macos-15`) ship no x64 builds of Python 3.9/3.10 and `setup-python` cannot install them there.
+- **Linux is pinned to `ubuntu-24.04`.** `ubuntu-latest` is now Ubuntu 26.04, and `actions/python-versions` publishes no Python 3.9 x64 build for 26.04 — `ubuntu-latest` therefore fails the 3.9 leg with *"The version '3.9' with architecture 'x64' was not found for Ubuntu 26.04"*. The 3.10/3.11 legs still run on `ubuntu-latest` via `include:`.
+
+The `actions/*` steps are on their Node 24 majors (checkout v5, setup-python v6, setup-node v5, upload/download-artifact v5); Node 20 is deprecated on GitHub runners.
 
 ---
 
