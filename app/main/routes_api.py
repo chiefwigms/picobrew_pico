@@ -1,6 +1,7 @@
 import json
 import os
 import uuid
+from datetime import timedelta
 from flask import jsonify, request
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from .session_parser import (
     active_tilt_sessions, active_still_sessions,
     BrewSessionType, dirty_sessions_since_clean, last_session_metadata
 )
+from .model import PICO_LOCATION
 from .recipe_parser import PicoBrewRecipe, ZymaticRecipe, ZSeriesRecipe
 from .routes_frontend import (parse_recipe, load_pico_recipe, load_zymatic_recipe, load_zseries_recipe,
                               load_active_recipes)
@@ -161,8 +163,9 @@ def api_device(uid):
 
         existing_uids = {**active_brew_sessions, **active_ferm_sessions, **active_iSpindel_sessions, **active_tilt_sessions, **active_still_sessions}
         found_in_aliases = False
-        for type_aliases in server_cfg.get('aliases', {}).values():
-            if uid in type_aliases:
+        # a machine type with no configured devices holds None, not a mapping
+        for type_aliases in (server_cfg.get('aliases') or {}).values():
+            if type_aliases and uid in type_aliases:
                 found_in_aliases = True
                 break
 
@@ -170,10 +173,10 @@ def api_device(uid):
             return jsonify({'error': f'Product ID {uid} not found'}), 404
 
         if request.method == 'DELETE':
-            if str(mtype) in server_cfg['aliases'] and uid in server_cfg['aliases'][str(mtype)]:
+            if uid in (server_cfg['aliases'].get(str(mtype)) or {}):
                 del server_cfg['aliases'][str(mtype)][uid]
         else:
-            if str(mtype) not in server_cfg['aliases']:
+            if not server_cfg['aliases'].get(str(mtype)):
                 server_cfg['aliases'][str(mtype)] = dict()
             server_cfg['aliases'][str(mtype)][uid] = alias
 
@@ -249,8 +252,18 @@ def api_create_recipe(recipe_type):
     if recipe_type == 'pico':
         mtype = MachineType.PICOBREW
         recipe = data
+        # PicoBrewRecipe.parse() skips a recipe with a location the Pico has
+        # no slot for, so a saved one would vanish from the device's list.
+        unsupported = [step.get('location') for step in recipe.get('steps') or []
+                       if (step.get('location') or 'PassThru') not in PICO_LOCATION]
+        if unsupported:
+            return jsonify({'error': f"Unsupported Pico step location: {', '.join(map(str, unsupported))}"}), 400
         recipe['id'] = uuid.uuid4().hex[:14]
         filename = _build_recipe_filename(recipe_path(mtype), recipe['name'])
+        # Names that differ only in characters secure_filename drops resolve to
+        # the same file; never truncate an existing recipe.
+        if filename.exists():
+            return jsonify({'error': f"A recipe named '{recipe['name']}' already exists"}), 409
         _write_recipe_file(filename, recipe)
     elif recipe_type == 'zymatic':
         mtype = MachineType.ZYMATIC
@@ -295,7 +308,11 @@ def api_recipe(recipe_type, recipe_id):
                 return '', 204
             else:
                 update_data = request.get_json()
-                recipe.update_recipe(filename, update_data)
+                try:
+                    recipe.update_recipe(filename, update_data)
+                except ValueError as e:
+                    # an unsupported step location is refused before the file is written
+                    return jsonify({'error': str(e)}), 400
                 load_active_recipes(mtype)
                 return jsonify({'success': True})
 
@@ -330,8 +347,16 @@ def _build_recipe_filename(dirpath, name):
 
 
 def _write_recipe_file(filename, recipe):
-    with open(filename, 'w') as f:
+    # 'x' fails rather than overwrite a recipe created since the existence check
+    with open(filename, 'x') as f:
         json.dump(recipe, f, indent=2)
+
+
+def _json_safe_session(session):
+    # load_active_brew_sessions() reports time_remaining as a timedelta for the
+    # Jinja dashboard; the JSON API sends it as whole seconds.
+    return {key: (int(value.total_seconds()) if isinstance(value, timedelta) else value)
+            for key, value in session.items()}
 
 
 # -------- Session Active Data API --------
@@ -351,7 +376,7 @@ def api_get_active_sessions(session_type):
         return jsonify({'error': 'Invalid session type'}), 400
 
     try:
-        sessions = loaders[stype]()
+        sessions = [_json_safe_session(session) for session in loaders[stype]()]
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 

@@ -6,9 +6,13 @@ from aenum import MultiValueEnum
 from pathlib import Path
 from flask import current_app
 
+import shutil
+import sqlite3
+
 from .config import (brew_active_sessions_path, ferm_active_sessions_path, still_active_sessions_path,
                      iSpindel_active_sessions_path, tilt_active_sessions_path, brew_archive_sessions_path,
-                     MachineType)
+                     ferm_archive_sessions_path, still_archive_sessions_path, iSpindel_archive_sessions_path,
+                     tilt_archive_sessions_path, MachineType, SessionType)
 from .model import PicoBrewSession, PicoFermSession, PicoStillSession, iSpindelSession, TiltSession
 
 file_glob_pattern = "[!._]*.json"
@@ -673,6 +677,127 @@ def parse_brew_session(file):
         current_app.logger.error("An exception occurred parsing {}".format(file))
         current_app.logger.error(e)
         add_invalid_session("brew", file)
+
+
+def parse_ferm_session(file):
+    try:
+        return load_ferm_session(file)
+    except Exception:
+        current_app.logger.error("ERROR: An exception occurred parsing {}".format(file))
+        add_invalid_session("ferm", file)
+
+
+def parse_still_session(file):
+    try:
+        return load_still_session(file)
+    except Exception:
+        current_app.logger.error("ERROR: An exception occurred parsing {}".format(file))
+        add_invalid_session("still", file)
+
+
+def parse_iSpindel_session(file):
+    try:
+        return load_iSpindel_session(file)
+    except Exception:
+        current_app.logger.error("ERROR: An exception occurred parsing {}".format(file))
+        add_invalid_session("iSpindel", file)
+
+
+def parse_tilt_session(file):
+    try:
+        return load_tilt_session(file)
+    except Exception:
+        current_app.logger.error("ERROR: An exception occurred parsing {}".format(file))
+        add_invalid_session("tilt", file)
+
+
+# -------- Session archive and history store --------
+#
+# A completed session log is moved into its archive directory and then stored
+# in SQLite. The archive stays the source of truth for the firmware-facing
+# counters (dirty_sessions_since_clean, last_session_metadata,
+# increment_session_id), and lets migrate_archived_sessions() import any log
+# the database does not hold yet: installs upgraded from the JSON-only history,
+# or a log whose insert failed.
+
+def _session_kinds():
+    # kind -> (archive directory, parser, default machine type)
+    return {
+        SessionType.BREW: (brew_archive_sessions_path(), parse_brew_session, None),
+        SessionType.PICOFERM: (ferm_archive_sessions_path(), parse_ferm_session, str(MachineType.PICOFERM)),
+        SessionType.PICOSTILL: (still_archive_sessions_path(), parse_still_session, str(MachineType.PICOSTILL)),
+        SessionType.ISPINDEL: (iSpindel_archive_sessions_path(), parse_iSpindel_session, str(MachineType.ISPINDEL)),
+        SessionType.TILT: (tilt_archive_sessions_path(), parse_tilt_session, str(MachineType.TILT)),
+    }
+
+
+def _brew_machine_type(uid):
+    aliases = (current_app.config.get('SERVER_CONFIG') or {}).get('aliases') or {}
+    for mtype, uids in aliases.items():
+        if uids and uid in uids:
+            return str(mtype)
+    if uid in active_brew_sessions and active_brew_sessions[uid].machine_type:
+        return str(active_brew_sessions[uid].machine_type)
+    return str(MachineType.PICOBREW) if len(uid) == 32 else None
+
+
+def store_archived_session(kind, archived_file, machine_type=None):
+    """Parse one archived session log and store it in the history database."""
+    from .db import insert_session
+
+    _, parser, default_mtype = _session_kinds()[kind]
+    session_dict = parser(Path(archived_file))
+    if not session_dict:
+        return False
+    # The history filters on the session family; the individual brew kind
+    # (beer, clean, ...) stays encoded in the file name.
+    session_dict['type'] = kind.value
+    if kind == SessionType.BREW:
+        machine_type = machine_type or _brew_machine_type(session_dict.get('uid', ''))
+    session_dict['machine_type'] = machine_type or default_mtype
+    session_dict['source_file'] = Path(archived_file).name
+    try:
+        insert_session(session_dict)
+    except sqlite3.IntegrityError:
+        # this archived log is already stored
+        return False
+    return True
+
+
+def archive_completed_session(kind, filepath, machine_type=None):
+    """Move a finished session log into its archive, then record it in SQLite."""
+    archive_dir, _, _ = _session_kinds()[kind]
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    archived_file = archive_dir / Path(filepath).name
+    shutil.move(str(filepath), str(archived_file))
+    try:
+        store_archived_session(kind, archived_file, machine_type)
+    except Exception as e:
+        # the log is archived, so the next startup import retries it
+        current_app.logger.error(f"Failed to insert session {archived_file.name} into DB: {e}")
+    return archived_file
+
+
+def migrate_archived_sessions():
+    """Store every archived session log the history database does not hold yet."""
+    from .db import get_session_source_files
+
+    imported = 0
+    for kind, (archive_dir, _, _) in _session_kinds().items():
+        if not archive_dir.is_dir():
+            continue
+        stored = get_session_source_files(kind.value)
+        for archived_file in list_session_files(archive_dir, reverse=False):
+            if archived_file.name in stored:
+                continue
+            try:
+                if store_archived_session(kind, archived_file):
+                    imported += 1
+            except Exception as e:
+                current_app.logger.error(f"Failed to import archived session {archived_file.name}: {e}")
+    if imported:
+        current_app.logger.info(f"Imported {imported} archived session(s) into the history database")
+    return imported
 
 
 def sampling(selection, offset=0, limit=None):

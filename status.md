@@ -97,6 +97,17 @@ Every item below is verified by a test in `tests/functional/`. Run `pytest` to c
       *Also fixed:* git now runs as `git -C <repo>` instead of `cd <repo>; git` — the shell form broke on Windows and on paths containing spaces, and made the legacy `/about` page raise `500` (it already did on `master`; now it renders).
       *Verified by:* `test_about_api_answers_without_fetching`, `test_about_page_renders`.
 
+- [x] **1.R — PR #1 review findings (8)** — fixed 2026-12-04
+      - Session end no longer crashes for PicoStill, PicoFerm, iSpindel and Tilt: their parsers moved to `session_parser.py`, and all five session kinds end through `archive_completed_session()`.
+      - Finished logs are **kept in the archive** and then stored in SQLite (`sessions.source_file`), so `dirty_sessions_since_clean`, `last_session_metadata` and `increment_session_id` keep counting new sessions.
+      - `create_app()` runs `migrate_archived_sessions()`: archived logs the database does not hold yet (an upgraded install, or a failed insert) are imported once. `scripts/migrate_db.py` calls the same import.
+      - `/api/sessions/active/<type>` sends `time_remaining` as seconds instead of failing on a `timedelta`.
+      - Device update and delete skip null alias groups.
+      - Pico recipe create answers `409` instead of overwriting an existing file, and `400` for a step location the Pico has no slot for; the recipe form offers only each brewer's locations.
+      - The git refresh thread runs with an application context, so the upstream sha resolves.
+      - `insert_session()` closes its connection when an insert fails (it held the write lock).
+      *Verified by:* `tests/functional/test_session_archive.py`, `tests/functional/test_api_regressions.py`; 41 passed, 4 lint gates clean, SPA builds.
+
 ---
 
 ## Phase 2 — Feature parity gaps (`UPGRADE_PLAN.md` Part 4)

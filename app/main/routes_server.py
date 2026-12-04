@@ -357,10 +357,13 @@ def git_version():
         return "unavailable"
 
 
-def _refresh_git_upstream():
+def _refresh_git_upstream(app):
+    # Runs on a plain Thread, which does not inherit the request's application
+    # context; git() resolves the repository through current_app.
     try:
-        git('fetch', 'origin', '--quiet')
-        sha = git('rev-parse', '--short', 'origin/master')
+        with app.app_context():
+            git('fetch', 'origin', '--quiet')
+            sha = git('rev-parse', '--short', 'origin/master')
     except Exception:
         sha = "unavailable (check network)"
     with _git_lock:
@@ -379,7 +382,7 @@ def latest_git_sha():
             _git_upstream['refreshing'] = True
         sha = _git_upstream['sha']
     if stale:
-        Thread(target=_refresh_git_upstream, daemon=True).start()
+        Thread(target=_refresh_git_upstream, args=(current_app._get_current_object(),), daemon=True).start()
     return sha
 
 

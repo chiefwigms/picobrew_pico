@@ -33,7 +33,7 @@ def create_app(config="config.yaml", debug=False):
     from .main.model import PicoBrewSession, PicoFermSession, PicoStillSession, iSpindelSession, TiltSession
     from .main.db import init_db
     from .main.routes_frontend import initialize_data
-    from .main.session_parser import (restore_active_sessions, active_brew_sessions,
+    from .main.session_parser import (restore_active_sessions, migrate_archived_sessions, active_brew_sessions,
                                       active_ferm_sessions, active_still_sessions,
                                       active_iSpindel_sessions, active_tilt_sessions)
 
@@ -82,6 +82,9 @@ def create_app(config="config.yaml", debug=False):
         # the base path through current_app, which is unbound outside an
         # application context
         init_db()
+        # bring archived JSON session logs the database does not hold yet
+        # (an upgraded install, or a log whose insert failed) into the history
+        migrate_archived_sessions()
         restore_active_sessions()
         initialize_data()
 

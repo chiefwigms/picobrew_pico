@@ -1,11 +1,9 @@
 from flask import current_app
 import requests
-import shutil
 import json
 
 from .still_polling import new_still_session, FlaskThread
-from .config import (MachineType, brew_archive_sessions_path, ferm_archive_sessions_path,
-                     still_archive_sessions_path, iSpindel_archive_sessions_path, tilt_archive_sessions_path)
+from .config import MachineType
 
 ZYMATIC_LOCATION = {
     'PassThru': '0',
@@ -76,23 +74,9 @@ class PicoBrewSession:
     def cleanup(self):
         if self.file and self.filepath:
             self.file.close()
-            from flask import current_app
-            from .session_parser import parse_brew_session, brew_archive_sessions_path
-            from .db import insert_session
             from .config import SessionType
-            import os
-            try:
-                session_dict = parse_brew_session(self.filepath)
-                if session_dict:
-                    # The history filters on the session family; the individual
-                    # brew kind (beer, clean, ...) is encoded in the file name.
-                    session_dict['type'] = SessionType.BREW.value
-                    session_dict['machine_type'] = str(self.machine_type) if self.machine_type else None
-                    insert_session(session_dict)
-                os.remove(self.filepath)
-            except Exception as e:
-                current_app.logger.error(f"Failed to insert session into DB: {e}")
-                shutil.move(str(self.filepath), str(brew_archive_sessions_path()))
+            from .session_parser import archive_completed_session
+            archive_completed_session(SessionType.BREW, self.filepath, self.machine_type)
         self.file = None
         self.filepath = None
         self.created_at = None
@@ -131,21 +115,9 @@ class PicoStillSession:
     def cleanup(self):
         if self.file and self.filepath:
             self.file.close()
-            from flask import current_app
-            from .session_parser import parse_still_session, still_archive_sessions_path
-            from .db import insert_session
             from .config import SessionType
-            import os
-            try:
-                session_dict = parse_still_session(self.filepath)
-                if session_dict:
-                    session_dict['type'] = SessionType.PICOSTILL.value
-                    session_dict['machine_type'] = 'PicoStill'
-                    insert_session(session_dict)
-                os.remove(self.filepath)
-            except Exception as e:
-                current_app.logger.error(f"Failed to insert session into DB: {e}")
-                shutil.move(str(self.filepath), str(still_archive_sessions_path()))
+            from .session_parser import archive_completed_session
+            archive_completed_session(SessionType.PICOSTILL, self.filepath)
         self.file = None
         self.filepath = None
         self.uninit = True
@@ -206,21 +178,9 @@ class PicoFermSession:
     def cleanup(self):
         if self.file and self.filepath:
             self.file.close()
-            from flask import current_app
-            from .session_parser import parse_ferm_session, ferm_archive_sessions_path
-            from .db import insert_session
             from .config import SessionType
-            import os
-            try:
-                session_dict = parse_ferm_session(self.filepath)
-                if session_dict:
-                    session_dict['type'] = SessionType.PICOFERM.value
-                    session_dict['machine_type'] = 'PicoFerm'
-                    insert_session(session_dict)
-                os.remove(self.filepath)
-            except Exception as e:
-                current_app.logger.error(f"Failed to insert session into DB: {e}")
-                shutil.move(str(self.filepath), str(ferm_archive_sessions_path()))
+            from .session_parser import archive_completed_session
+            archive_completed_session(SessionType.PICOFERM, self.filepath)
         self.file = None
         self.filepath = None
         self.uninit = True
@@ -250,21 +210,9 @@ class iSpindelSession:
     def cleanup(self):
         if self.file and self.filepath:
             self.file.close()
-            from flask import current_app
-            from .session_parser import parse_iSpindel_session, iSpindel_archive_sessions_path
-            from .db import insert_session
             from .config import SessionType
-            import os
-            try:
-                session_dict = parse_iSpindel_session(self.filepath)
-                if session_dict:
-                    session_dict['type'] = SessionType.ISPINDEL.value
-                    session_dict['machine_type'] = 'iSpindel'
-                    insert_session(session_dict)
-                os.remove(self.filepath)
-            except Exception as e:
-                current_app.logger.error(f"Failed to insert session into DB: {e}")
-                shutil.move(str(self.filepath), str(iSpindel_archive_sessions_path()))
+            from .session_parser import archive_completed_session
+            archive_completed_session(SessionType.ISPINDEL, self.filepath)
         self.file = None
         self.filepath = None
         self.uninit = True
@@ -295,21 +243,9 @@ class TiltSession:
     def cleanup(self):
         if self.file and self.filepath:
             self.file.close()
-            from flask import current_app
-            from .session_parser import parse_tilt_session, tilt_archive_sessions_path
-            from .db import insert_session
             from .config import SessionType
-            import os
-            try:
-                session_dict = parse_tilt_session(self.filepath)
-                if session_dict:
-                    session_dict['type'] = SessionType.TILT.value
-                    session_dict['machine_type'] = 'Tilt'
-                    insert_session(session_dict)
-                os.remove(self.filepath)
-            except Exception as e:
-                current_app.logger.error(f"Failed to insert session into DB: {e}")
-                shutil.move(str(self.filepath), str(tilt_archive_sessions_path()))
+            from .session_parser import archive_completed_session
+            archive_completed_session(SessionType.TILT, self.filepath)
         self.file = None
         self.filepath = None
         self.uninit = True

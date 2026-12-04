@@ -45,6 +45,14 @@ def init_db():
     # ZSeries session kind (an integer) instead. Those rows are brew sessions.
     c.execute("UPDATE sessions SET session_type='brew' WHERE typeof(session_type)='integer'")
 
+    # source_file names the archived JSON log a row was built from, so the
+    # archive import on startup can skip sessions that are already stored.
+    columns = [row['name'] for row in c.execute('PRAGMA table_info(sessions)').fetchall()]
+    if 'source_file' not in columns:
+        c.execute('ALTER TABLE sessions ADD COLUMN source_file TEXT')
+    c.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_source_file '
+              'ON sessions(session_type, source_file) WHERE source_file IS NOT NULL')
+
     # Devices table
     c.execute('''
         CREATE TABLE IF NOT EXISTS devices (
@@ -100,11 +108,20 @@ def insert_session(session_dict):
     data_str = json.dumps(session_dict.get('data', []))
     graph_str = json.dumps(session_dict.get('graph', {}))
 
+    try:
+        _insert_session_row(c, session_dict, date_str, end_date_str, data_str, graph_str)
+        conn.commit()
+    finally:
+        # a failed insert must not leave the connection holding the write lock
+        conn.close()
+
+
+def _insert_session_row(c, session_dict, date_str, end_date_str, data_str, graph_str):
     c.execute('''
         INSERT INTO sessions (
             uid, machine_type, session_type, name, alias,
-            date, end_date, data, graph, recovery, time_left
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            date, end_date, data, graph, recovery, time_left, source_file
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ''', (
         session_dict.get('uid'),
         session_dict.get('machine_type') or session_dict.get('type'),
@@ -116,11 +133,18 @@ def insert_session(session_dict):
         data_str,
         graph_str,
         session_dict.get('recovery'),
-        session_dict.get('timeLeft')
+        session_dict.get('timeLeft'),
+        session_dict.get('source_file')
     ))
 
-    conn.commit()
+
+def get_session_source_files(session_type):
+    """Names of the archived session logs already stored for a session type."""
+    conn = get_db()
+    rows = conn.execute('SELECT source_file FROM sessions WHERE session_type = ? AND source_file IS NOT NULL',
+                        (session_type,)).fetchall()
     conn.close()
+    return {row['source_file'] for row in rows}
 
 
 def get_paginated_sessions(session_type=None, uid=None, offset=0, limit=10):

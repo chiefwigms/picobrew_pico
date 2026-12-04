@@ -13,6 +13,20 @@ async function fetchJSON(url, options = {}) {
   return res.json()
 }
 
+// Step locations each brewer has a slot for. They mirror PICO_LOCATION,
+// ZYMATIC_LOCATION and ZSERIES_LOCATION in app/main/model.py; the server
+// rejects a recipe with any other location.
+const ADJUNCTS = [['Adjunct1', 'Adjunct 1'], ['Adjunct2', 'Adjunct 2'], ['Adjunct3', 'Adjunct 3'], ['Adjunct4', 'Adjunct 4']]
+const STEP_LOCATIONS = {
+  pico: [['Prime', 'Prime'], ['Mash', 'Mash'], ['PassThru', 'Pass Thru'], ...ADJUNCTS],
+  zymatic: [['PassThru', 'Pass Thru'], ['Mash', 'Mash'], ...ADJUNCTS, ['Pause', 'Pause']],
+  zseries: [['PassThru', 'Pass Thru'], ['Mash', 'Mash'], ...ADJUNCTS, ['Pause', 'Pause']],
+}
+
+function locationsFor(recipeType) {
+  return STEP_LOCATIONS[recipeType] || STEP_LOCATIONS.pico
+}
+
 const defaultStep = {
   name: '',
   location: 'Mash',
@@ -197,11 +211,9 @@ export default function RecipeFormModal({ recipe, recipeType, onClose, onSuccess
                       onChange={e => handleStepChange(index, 'location', e.target.value)}
                       className="px-2 py-1 bg-surface border border-border rounded"
                     >
-                      <option value="Mash">Mash</option>
-                      <option value="Boil">Boil</option>
-                      <option value="PassThru">Pass Thru</option>
-                      <option value="Hop">Hop</option>
-                      <option value="Cool">Cool</option>
+                      {locationsFor(recipeType).map(([value, label]) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
                     </select>
                     <input
                       type="number"

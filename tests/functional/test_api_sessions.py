@@ -138,8 +138,11 @@ def test_brew_session_history_filters_by_type():
             names = [r.get("name") for r in response.get_json()]
             assert session_name in names, names
     finally:
-        if session_file.exists():
-            session_file.unlink()
+        # a finished log is kept in the brew archive
+        archived_file = BASE_PATH / "app" / "sessions" / "brew" / "archive" / session_file.name
+        for path in (session_file, archived_file):
+            if path.exists():
+                path.unlink()
         connection = sqlite3.connect(str(DB_PATH))
         connection.execute("DELETE FROM sessions WHERE name = ?", (session_name,))
         connection.commit()

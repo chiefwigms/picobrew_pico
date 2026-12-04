@@ -22,7 +22,8 @@ from .session_parser import (_paginate_sessions, list_session_files,
                              dirty_sessions_since_clean, last_session_metadata, BrewSessionType,
                              get_brew_graph_data, get_ferm_graph_data, get_still_graph_data, get_iSpindel_graph_data, get_tilt_graph_data,
                              active_brew_sessions, active_ferm_sessions, active_still_sessions, active_iSpindel_sessions, active_tilt_sessions,
-                             add_invalid_session, get_invalid_sessions, load_brew_sessions)
+                             add_invalid_session, get_invalid_sessions, load_brew_sessions,
+                             parse_ferm_session, parse_still_session, parse_iSpindel_session, parse_tilt_session)
 
 
 file_glob_pattern = "[!._]*.json"
@@ -671,14 +672,6 @@ def load_active_brew_sessions():
     return brew_sessions
 
 
-def parse_ferm_session(file):
-    try:
-        return load_ferm_session(file)
-    except Exception:
-        current_app.logger.error("ERROR: An exception occurred parsing {}".format(file))
-        add_invalid_session("ferm", file)
-
-
 def load_active_ferm_sessions():
     ferm_sessions = []
     for uid in active_ferm_sessions:
@@ -698,14 +691,6 @@ def load_ferm_sessions(uid=None, offset=0, limit=None):
     ferm_sessions = list(filter(lambda x: x != None, ferm_sessions))
 
     return _paginate_sessions(ferm_sessions, offset, limit)
-
-
-def parse_still_session(file):
-    try:
-        return load_still_session(file)
-    except Exception:
-        current_app.logger.error("ERROR: An exception occurred parsing {}".format(file))
-        add_invalid_session("still", file)
 
 
 def load_active_still_sessions():
@@ -729,14 +714,6 @@ def load_still_sessions(uid=None, offset=0, limit=None):
     return _paginate_sessions(still_sessions, offset, limit)
 
 
-def parse_iSpindel_session(file):
-    try:
-        return load_iSpindel_session(file)
-    except:
-        current_app.logger.error("ERROR: An exception occurred parsing {}".format(file))
-        add_invalid_session("iSpindel", file)
-
-
 def load_active_iSpindel_sessions():
     iSpindel_sessions = []
     for uid in active_iSpindel_sessions:
@@ -755,14 +732,6 @@ def load_iSpindel_sessions(uid=None, offset=0, limit=None):
     iSpindel_sessions = list(filter(lambda x: x != None, iSpindel_sessions))
 
     return _paginate_sessions(iSpindel_sessions, offset, limit)
-
-
-def parse_tilt_session(file):
-    try:
-        return load_tilt_session(file)
-    except Exception:
-        current_app.logger.error("ERROR: An exception occurred parsing {}".format(file))
-        add_invalid_session("tilt", file)
 
 
 def load_active_tilt_sessions():
